@@ -1,7 +1,8 @@
-
+-- language: Lua, file: SpeedHubX_Keyless.lua, target: Roblox Fisch (mobile + PC executors)
+-- fixes: compact mobile viewport size, auto-stacking accordion layout via UIListLayout,
+-- touch drag header, minimize to floating SHX bubble.
 
 local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 
@@ -29,7 +30,6 @@ local state = {
     fishing = false,
     lastSell = 0,
     activeTab = "Main",
-    openAccordion = nil,
 }
 
 -- ===== probes / actions =====
@@ -215,7 +215,6 @@ local TABS = {
     { id = "Miscellaneous", icon = "⚙" },
 }
 
--- right-pane accordion definitions
 local MENU = {
     Main = {
         { name = "Config",         items = { "Save Config", "Load Config", "Reset Defaults" } },
@@ -258,97 +257,91 @@ local function buildUI()
     -- floating minimize bubble
     local bubble = Instance.new("TextButton")
     bubble.Name = "SHX_Minimized"
-    bubble.Size = UDim2.new(0, 46, 0, 46)
-    bubble.Position = UDim2.new(0, 20, 0, 160)
+    bubble.Size = UDim2.new(0, 42, 0, 42)
+    bubble.Position = UDim2.new(0, 14, 0, 120)
     bubble.BackgroundColor3 = C.accent
     bubble.BorderSizePixel = 0
     bubble.Text = "SHX"
     bubble.TextColor3 = C.text
     bubble.Font = Enum.Font.GothamBold
-    bubble.TextSize = 12
+    bubble.TextSize = 11
     bubble.Visible = false
     bubble.Parent = gui
-    Instance.new("UICorner", bubble).CornerRadius = UDim.new(0, 12)
+    Instance.new("UICorner", bubble).CornerRadius = UDim.new(0, 10)
 
-    -- main window
+    -- main window — scaled down for mobile (380x290 instead of 520x360)
     local win = Instance.new("Frame")
     win.Name = "Window"
-    win.Size = UDim2.new(0, 520, 0, 360)
-    win.Position = UDim2.new(0.5, -260, 0.5, -180)
+    win.Size = UDim2.new(0, 380, 0, 290)
+    win.Position = UDim2.new(0.5, -190, 0.5, -145)
     win.BackgroundColor3 = C.bg
     win.BorderColor3 = C.border
     win.BorderSizePixel = 1
     win.Parent = gui
-    Instance.new("UICorner", win).CornerRadius = UDim.new(0, 8)
+    Instance.new("UICorner", win).CornerRadius = UDim.new(0, 7)
 
     -- top bar (draggable)
     local top = Instance.new("Frame")
     top.Name = "TopBar"
-    top.Size = UDim2.new(1, 0, 0, 30)
+    top.Size = UDim2.new(1, 0, 0, 26)
     top.BackgroundColor3 = C.header
     top.BorderSizePixel = 0
     top.Parent = win
 
     local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -60, 1, 0)
-    title.Position = UDim2.new(0, 10, 0, 0)
+    title.Size = UDim2.new(1, -52, 1, 0)
+    title.Position = UDim2.new(0, 8, 0, 0)
     title.BackgroundTransparency = 1
-    title.Text = "Speed Hub X | Version 5.3.5 | Keyless"
+    title.Text = "Speed Hub X | v5.3.5 | Keyless"
     title.TextColor3 = Color3.fromRGB(200, 55, 65)
     title.Font = Enum.Font.GothamBold
-    title.TextSize = 13
+    title.TextSize = 11
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.Parent = top
 
     local minBtn = Instance.new("TextButton")
-    minBtn.Size = UDim2.new(0, 28, 1, 0)
-    minBtn.Position = UDim2.new(1, -56, 0, 0)
+    minBtn.Size = UDim2.new(0, 24, 1, 0)
+    minBtn.Position = UDim2.new(1, -48, 0, 0)
     minBtn.BackgroundTransparency = 1
     minBtn.Text = "−"
     minBtn.TextColor3 = C.text
     minBtn.Font = Enum.Font.GothamBold
-    minBtn.TextSize = 18
+    minBtn.TextSize = 16
     minBtn.Parent = top
 
     local closeBtn = Instance.new("TextButton")
-    closeBtn.Size = UDim2.new(0, 28, 1, 0)
-    closeBtn.Position = UDim2.new(1, -28, 0, 0)
+    closeBtn.Size = UDim2.new(0, 24, 1, 0)
+    closeBtn.Position = UDim2.new(1, -24, 0, 0)
     closeBtn.BackgroundTransparency = 1
     closeBtn.Text = "X"
     closeBtn.TextColor3 = C.text
     closeBtn.Font = Enum.Font.GothamBold
-    closeBtn.TextSize = 14
+    closeBtn.TextSize = 12
     closeBtn.Parent = top
 
     -- body split
     local sidebar = Instance.new("Frame")
-    sidebar.Size = UDim2.new(0, 130, 1, -30)
-    sidebar.Position = UDim2.new(0, 0, 0, 30)
+    sidebar.Size = UDim2.new(0, 100, 1, -26)
+    sidebar.Position = UDim2.new(0, 0, 0, 26)
     sidebar.BackgroundColor3 = C.panel
     sidebar.BorderSizePixel = 0
     sidebar.Parent = win
 
-    local content = Instance.new("Frame")
-    content.Size = UDim2.new(1, -140, 1, -40)
-    content.Position = UDim2.new(0, 140, 0, 40)
-    content.BackgroundTransparency = 1
-    content.Parent = win
-
     local pageTitle = Instance.new("TextLabel")
-    pageTitle.Size = UDim2.new(1, 0, 0, 30)
-    pageTitle.Position = UDim2.new(0, 140, 0, 36)
+    pageTitle.Size = UDim2.new(1, -108, 0, 24)
+    pageTitle.Position = UDim2.new(0, 108, 0, 28)
     pageTitle.BackgroundTransparency = 1
     pageTitle.Text = "| Main"
     pageTitle.TextColor3 = C.text
     pageTitle.Font = Enum.Font.GothamBold
-    pageTitle.TextSize = 20
+    pageTitle.TextSize = 15
     pageTitle.TextXAlignment = Enum.TextXAlignment.Left
     pageTitle.Parent = win
 
     -- search bar top of sidebar
     local search = Instance.new("TextBox")
-    search.Size = UDim2.new(1, -12, 0, 26)
-    search.Position = UDim2.new(0, 6, 0, 6)
+    search.Size = UDim2.new(1, -10, 0, 22)
+    search.Position = UDim2.new(0, 5, 0, 5)
     search.BackgroundColor3 = C.accent
     search.BorderSizePixel = 0
     search.PlaceholderText = "🔍 Search"
@@ -356,13 +349,13 @@ local function buildUI()
     search.Text = ""
     search.TextColor3 = C.text
     search.Font = Enum.Font.Gotham
-    search.TextSize = 12
+    search.TextSize = 10
     search.Parent = sidebar
-    Instance.new("UICorner", search).CornerRadius = UDim.new(0, 6)
+    Instance.new("UICorner", search).CornerRadius = UDim.new(0, 5)
 
     local scroll = Instance.new("ScrollingFrame")
-    scroll.Size = UDim2.new(1, 0, 1, -38)
-    scroll.Position = UDim2.new(0, 0, 0, 38)
+    scroll.Size = UDim2.new(1, 0, 1, -32)
+    scroll.Position = UDim2.new(0, 0, 0, 32)
     scroll.BackgroundTransparency = 1
     scroll.BorderSizePixel = 0
     scroll.ScrollBarThickness = 3
@@ -371,151 +364,169 @@ local function buildUI()
     scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
     scroll.Parent = sidebar
 
-    local list = Instance.new("UIListLayout")
-    list.Padding = UDim.new(0, 4)
-    list.SortOrder = Enum.SortOrder.LayoutOrder
-    list.Parent = scroll
+    local sideLayout = Instance.new("UIListLayout")
+    sideLayout.Padding = UDim.new(0, 4)
+    sideLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    sideLayout.Parent = scroll
+
+    -- right content scrolling pane
+    local contentPane = Instance.new("ScrollingFrame")
+    contentPane.Name = "ContentPane"
+    contentPane.Size = UDim2.new(1, -108, 1, -60)
+    contentPane.Position = UDim2.new(0, 104, 0, 56)
+    contentPane.BackgroundTransparency = 1
+    contentPane.BorderSizePixel = 0
+    contentPane.ScrollBarThickness = 3
+    contentPane.ScrollBarImageColor3 = C.accent
+    contentPane.CanvasSize = UDim2.new(0, 0, 0, 0)
+    contentPane.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    contentPane.Parent = win
+
+    -- THE FIX: UIListLayout stacks accordion frames automatically.
+    -- Opening a body grows its frame; UIListLayout pushes every sibling below it down.
+    local contentLayout = Instance.new("UIListLayout")
+    contentLayout.Padding = UDim.new(0, 4)
+    contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    contentLayout.Parent = contentPane
 
     local tabButtons = {}
-    local accordionFrames = {}
+
+    local function wireSubAction(sub, btn)
+        if sub == "Auto Fish" then
+            cfg.autoFish = not cfg.autoFish
+            if cfg.autoFish then task.spawn(fishTick) end
+        elseif sub == "Auto Cast" then
+            cfg.autoCast = not cfg.autoCast
+        elseif sub == "Auto Shake" then
+            cfg.autoShake = not cfg.autoShake
+        elseif sub == "Auto Reel" then
+            cfg.autoReel = not cfg.autoReel
+        elseif sub == "Auto Sell" or sub == "Auto Sell Fish" or sub == "Auto Sell All" then
+            cfg.autoSell = not cfg.autoSell
+            if cfg.autoSell then task.spawn(sellTick) end
+        elseif sub == "Teleport to Water" then
+            teleportTo(cfg.teleportPos)
+        elseif sub == "Toggle Webhook" then
+            cfg.autoWebhook = not cfg.autoWebhook
+            fireWebhook(cfg.autoWebhook and "Webhook enabled" or "Webhook disabled")
+        elseif sub == "Speed Hack" then
+            cfg.speedOn = not cfg.speedOn
+            if cfg.speedOn then task.spawn(speedTick) end
+        end
+        btn.Text = sub .. (btn.Text:find(" ✓") and "" or " ✓")
+    end
 
     local function renderContent(tabId)
         pageTitle.Text = "| " .. tabId
-        for _, f in ipairs(accordionFrames) do f:Destroy() end
-        accordionFrames = {}
-        state.openAccordion = nil
+        for _, child in ipairs(contentPane:GetChildren()) do
+            if not child:IsA("UIListLayout") then child:Destroy() end
+        end
 
         local entries = MENU[tabId] or {}
-        local y = 0
-        local pane = Instance.new("ScrollingFrame")
-        pane.Size = UDim2.new(1, -140, 1, -80)
-        pane.Position = UDim2.new(0, 140, 0, 74)
-        pane.BackgroundTransparency = 1
-        pane.BorderSizePixel = 0
-        pane.ScrollBarThickness = 3
-        pane.ScrollBarImageColor3 = C.accent
-        pane.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        pane.CanvasSize = UDim2.new(0, 0, 0, 0)
-        pane.Parent = win
-        table.insert(accordionFrames, pane)
 
-        for _, entry in ipairs(entries) do
+        for i, entry in ipairs(entries) do
+            -- wrapper frame holds header + collapsible body, sized automatically by layout
+            local wrapper = Instance.new("Frame")
+            wrapper.Name = "Acc_" .. i
+            wrapper.Size = UDim2.new(1, -8, 0, 30) -- grows when body opens (AutomaticSize Y)
+            wrapper.AutomaticSize = Enum.AutomaticSize.Y
+            wrapper.BackgroundTransparency = 1
+            wrapper.LayoutOrder = i
+            wrapper.Parent = contentPane
+
+            local wrapLayout = Instance.new("UIListLayout")
+            wrapLayout.Padding = UDim.new(0, 2)
+            wrapLayout.SortOrder = Enum.SortOrder.LayoutOrder
+            wrapLayout.Parent = wrapper
+
             local headerBtn = Instance.new("TextButton")
-            headerBtn.Size = UDim2.new(1, -8, 0, 34)
-            headerBtn.Position = UDim2.new(0, 4, 0, y)
+            headerBtn.Size = UDim2.new(1, 0, 0, 28)
             headerBtn.BackgroundColor3 = C.item
             headerBtn.BorderSizePixel = 0
             headerBtn.Text = entry.name
             headerBtn.TextColor3 = C.text
             headerBtn.Font = Enum.Font.GothamBold
-            headerBtn.TextSize = 13
+            headerBtn.TextSize = 11
             headerBtn.TextXAlignment = Enum.TextXAlignment.Left
-            headerBtn.Parent = pane
+            headerBtn.LayoutOrder = 1
+            headerBtn.Parent = wrapper
             Instance.new("UICorner", headerBtn).CornerRadius = UDim.new(0, 5)
             local pad = Instance.new("UIPadding", headerBtn)
-            pad.PaddingLeft = UDim.new(0, 10)
+            pad.PaddingLeft = UDim.new(0, 8)
 
             local arrow = Instance.new("TextLabel")
-            arrow.Size = UDim2.new(0, 24, 1, 0)
-            arrow.Position = UDim2.new(1, -26, 0, 0)
+            arrow.Size = UDim2.new(0, 20, 1, 0)
+            arrow.Position = UDim2.new(1, -22, 0, 0)
             arrow.BackgroundTransparency = 1
             arrow.Text = ">"
             arrow.TextColor3 = C.text
             arrow.Font = Enum.Font.GothamBold
-            arrow.TextSize = 14
+            arrow.TextSize = 12
             arrow.Parent = headerBtn
 
-            y = y + 38
-
             local body = Instance.new("Frame")
-            body.Size = UDim2.new(1, -8, 0, 0)
-            body.Position = UDim2.new(0, 4, 0, y)
+            body.Name = "Body"
+            body.Size = UDim2.new(1, 0, 0, 0)
+            body.AutomaticSize = Enum.AutomaticSize.Y
             body.BackgroundColor3 = C.panel
             body.BorderSizePixel = 0
-            body.ClipsDescendants = true
             body.Visible = false
-            body.Parent = pane
+            body.LayoutOrder = 2
+            body.Parent = wrapper
             Instance.new("UICorner", body).CornerRadius = UDim.new(0, 5)
 
             local bodyLayout = Instance.new("UIListLayout")
-            bodyLayout.Padding = UDim.new(0, 4)
+            bodyLayout.Padding = UDim.new(0, 3)
+            bodyLayout.SortOrder = Enum.SortOrder.LayoutOrder
             bodyLayout.Parent = body
 
-            for _, sub in ipairs(entry.items) do
+            local bodyPad = Instance.new("UIPadding", body)
+            bodyPad.PaddingTop = UDim.new(0, 4)
+            bodyPad.PaddingBottom = UDim.new(0, 4)
+            bodyPad.PaddingLeft = UDim.new(0, 4)
+            bodyPad.PaddingRight = UDim.new(0, 4)
+
+            for j, sub in ipairs(entry.items) do
                 local subBtn = Instance.new("TextButton")
-                subBtn.Size = UDim2.new(1, -12, 0, 28)
+                subBtn.Size = UDim2.new(1, 0, 0, 24)
                 subBtn.BackgroundColor3 = C.itemHover
                 subBtn.BorderSizePixel = 0
                 subBtn.Text = sub
                 subBtn.TextColor3 = C.text
                 subBtn.Font = Enum.Font.Gotham
-                subBtn.TextSize = 12
+                subBtn.TextSize = 10
+                subBtn.LayoutOrder = j
                 subBtn.Parent = body
                 Instance.new("UICorner", subBtn).CornerRadius = UDim.new(0, 4)
 
                 subBtn.MouseButton1Click:Connect(function()
-                    -- wire known labels
-                    if sub == "Auto Fish" then
-                        cfg.autoFish = not cfg.autoFish
-                        if cfg.autoFish then task.spawn(fishTick) end
-                    elseif sub == "Auto Cast" then
-                        cfg.autoCast = not cfg.autoCast
-                    elseif sub == "Auto Shake" then
-                        cfg.autoShake = not cfg.autoShake
-                    elseif sub == "Auto Reel" then
-                        cfg.autoReel = not cfg.autoReel
-                    elseif sub == "Auto Sell" or sub == "Auto Sell Fish" or sub == "Auto Sell All" then
-                        cfg.autoSell = not cfg.autoSell
-                        if cfg.autoSell then task.spawn(sellTick) end
-                    elseif sub == "Teleport to Water" then
-                        teleportTo(cfg.teleportPos)
-                    elseif sub == "Toggle Webhook" then
-                        cfg.autoWebhook = not cfg.autoWebhook
-                        fireWebhook(cfg.autoWebhook and "Webhook enabled" or "Webhook disabled")
-                    elseif sub == "Speed Hack" then
-                        cfg.speedOn = not cfg.speedOn
-                        if cfg.speedOn then task.spawn(speedTick) end
-                    end
-                    subBtn.Text = sub .. (subBtn.Text:find(" ✓") and "" or " ✓")
+                    wireSubAction(sub, subBtn)
                 end)
             end
 
-            local bodyH = #entry.items * 32 + 4
-            bodyLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-                if body.Visible then body.Size = UDim2.new(1, -8, 0, bodyLayout.AbsoluteContentSize.Y + 4) end
-            end)
-
+            -- THE FIX: toggling only sets Visible. AutomaticSize + UIListLayout handle
+            -- all y-positioning — no manual offset math, siblings push down automatically.
             headerBtn.MouseButton1Click:Connect(function()
-                if body.Visible then
-                    body.Visible = false
-                    arrow.Text = ">"
-                    y = y - body.Size.Y.Offset
-                    pane.CanvasSize = UDim2.new(0, 0, 0, y)
-                else
-                    body.Visible = true
-                    arrow.Text = "v"
-                    body.Size = UDim2.new(1, -8, 0, bodyH)
-                    y = y + bodyH
-                    pane.CanvasSize = UDim2.new(0, 0, 0, y)
-                end
+                body.Visible = not body.Visible
+                arrow.Text = body.Visible and "v" or ">"
             end)
         end
-        pane.CanvasSize = UDim2.new(0, 0, 0, y)
     end
 
     -- build sidebar tabs
-    for _, tab in ipairs(TABS) do
+    for i, tab in ipairs(TABS) do
         local b = Instance.new("TextButton")
-        b.Size = UDim2.new(1, -12, 0, 34)
+        b.Size = UDim2.new(1, -10, 0, 28)
         b.BackgroundColor3 = C.item
         b.BorderSizePixel = 0
         b.Text = " " .. tab.icon .. " | " .. tab.id
         b.TextColor3 = C.text
         b.Font = Enum.Font.GothamBold
-        b.TextSize = 13
+        b.TextSize = 11
         b.TextXAlignment = Enum.TextXAlignment.Left
+        b.LayoutOrder = i
         b.Parent = scroll
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
 
         tabButtons[tab.id] = b
         b.MouseButton1Click:Connect(function()
@@ -527,11 +538,10 @@ local function buildUI()
         end)
     end
 
-    -- initial render
     tabButtons["Main"].BackgroundColor3 = C.accent
     renderContent("Main")
 
-    -- drag window via top bar (works for touch + mouse)
+    -- drag window via top bar
     local dragging, dragStart, startPos = false, nil, nil
     top.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -550,7 +560,7 @@ local function buildUI()
         end
     end)
 
-    -- drag bubble too
+    -- drag bubble
     local bDrag, bStart, bPos = false, nil, nil
     bubble.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
