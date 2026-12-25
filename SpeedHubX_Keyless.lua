@@ -1,45 +1,99 @@
--- language: Lua, file: SpeedHubX_Keyless.lua, target: Roblox Fisch (mobile + PC executors)
--- fixes: compact mobile viewport size, auto-stacking accordion layout via UIListLayout,
--- touch drag header, minimize to floating SHX bubble.
+-- language: Lua, file: SpeedHubX_Keyless.lua, target: Roblox Fisch (mobile + PC)
+-- fixes: correct Fisch remote paths, VIM mouse click fallback, diagnostic scan,
+-- compact mobile UI + auto-stacking accordions.
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 
 local LP = Players.LocalPlayer
 
--- ===== config surface =====
 local cfg = {
     autoFish     = false,
     autoReel     = false,
     autoSell     = false,
     autoCast     = false,
     autoShake    = false,
-    autoWebhook  = false,
-    webhookUrl   = "",
     speed        = 16,
     speedOn      = false,
     sellInterval = 2,
-    castDelay    = 0.6,
-    shakeDelay   = 0.18,
+    castDelay    = 0.65,
+    shakeDelay   = 0.15,
     reelDelay    = 0.25,
     teleportPos  = Vector3.new(0, 50, 0),
 }
 
-local state = {
-    fishing = false,
-    lastSell = 0,
-    activeTab = "Main",
-}
+local state = { fishing = false, lastSell = 0, activeTab = "Main" }
 
--- ===== probes / actions =====
+-- ===== FISCH REMOTE SURFACE (correct paths) =====
+-- Fisch's active fishing remote:
+local function getCastRemote()
+    -- primary path on current Fisch: ReplicatedStorage.Fishing.Remotes.Cast
+    local fishing = ReplicatedStorage:FindFirstChild("Fishing")
+    if fishing then
+        local remotesFolder = fishing:FindFirstChild("Remotes")
+        if remotesFolder then
+            local cast = remotesFolder:FindFirstChild("Cast") or remotesFolder:FindFirstChild("cast")
+            if cast and cast:IsA("RemoteEvent") then return cast end
+        end
+    end
+    -- fallback: search all descendants for a RemoteEvent named "Cast" or "cast"
+    for _, d in ipairs(game:GetDescendants()) do
+        if d:IsA("RemoteEvent") and (d.Name == "Cast" or d.Name:lower() == "cast") then
+            return d
+        end
+    end
+    return nil
+end
+
+local function getReelRemote()
+    local fishing = ReplicatedStorage:FindFirstChild("Fishing")
+    if fishing then
+        local remotesFolder = fishing:FindFirstChild("Remotes")
+        if remotesFolder then
+            local reel = remotesFolder:FindFirstChild("Reel") or remotesFolder:FindFirstChild("reel")
+            if reel and reel:IsA("RemoteEvent") then return reel end
+        end
+    end
+    for _, d in ipairs(game:GetDescendants()) do
+        if d:IsA("RemoteEvent") and d.Name:lower():find("reel") then return d end
+    end
+    return nil
+end
+
+local function getShakeRemote()
+    local fishing = ReplicatedStorage:FindFirstChild("Fishing")
+    if fishing then
+        local remotesFolder = fishing:FindFirstChild("Remotes")
+        if remotesFolder then
+            local shake = remotesFolder:FindFirstChild("Shake") or remotesFolder:FindFirstChild("shake")
+            if shake and shake:IsA("RemoteEvent") then return shake end
+        end
+    end
+    for _, d in ipairs(game:GetDescendants()) do
+        if d:IsA("RemoteEvent") and d.Name:lower():find("shake") then return d end
+    end
+    return nil
+end
+
+local function getSellRemote()
+    for _, d in ipairs(game:GetDescendants()) do
+        if (d:IsA("RemoteEvent") or d:IsA("RemoteFunction")) and d.Name:lower():find("sell") then
+            return d
+        end
+    end
+    return nil
+end
+
+-- ===== rod / character =====
 local function findRod()
     local char = LP.Character
     local bp = LP:FindFirstChild("Backpack")
     for _, c in ipairs({ char, bp }) do
         if c then
             for _, t in ipairs(c:GetChildren()) do
-                if t:IsA("Tool") and (t.Name:lower():find("rod") or t:FindFirstChild("Rod") or t:FindFirstChild("FishingRod")) then
+                if t:IsA("Tool") and (t.Name:lower():find("rod") or t:FindFirstChild("Rod") or t:FindFirstChild("FishingRod") or t:FindFirstChild("RodHandler")) then
                     return t
                 end
             end
@@ -48,78 +102,66 @@ local function findRod()
     return nil
 end
 
-local function findRemotes()
-    local out = {}
-    for _, d in ipairs(game:GetDescendants()) do
-        if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
-            local n = d.Name:lower()
-            if n:find("cast") or n:find("fish") or n:find("reel") or n:find("sell") or n:find("shake") then
-                out[#out+1] = { obj = d, kind = d:IsA("RemoteEvent") and "event" or "func", name = n }
-            end
-        end
-    end
-    return out
-end
-
-local remotes = findRemotes()
-
-local function fire(pattern)
-    for _, r in ipairs(remotes) do
-        if r.name:find(pattern) then
-            if r.kind == "event" then pcall(function() r.obj:FireServer() end)
-            else pcall(function() r.obj:InvokeServer() end) end
-            return true
-        end
-    end
-    return false
-end
-
 local function equipRod()
     local rod = findRod()
     if rod and rod.Parent ~= LP.Character then
         pcall(function() rod.Parent = LP.Character end)
+        task.wait(0.1)
     end
     return rod
 end
 
-local function cast()
-    local rod = equipRod()
-    if rod then
-        for _, m in ipairs({"Cast", "cast", "StartFishing", "castRod"}) do
-            local fn = rod[m]
-            if type(fn) == "function" then pcall(fn, rod); return true end
-        end
-    end
-    if fire("cast") or fire("fish") then return true end
-    VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
+-- ===== VIM mouse click at screen center =====
+local function vimClick()
+    local cam = workspace.CurrentCamera
+    local vp = cam.ViewportSize
+    local cx, cy = vp.X / 2, vp.Y / 2
+    VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 0)
     task.wait(0.05)
-    VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
+    VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 0)
+end
+
+-- ===== ACTIONS =====
+local function cast()
+    equipRod()
+    local rem = getCastRemote()
+    if rem then
+        pcall(function() rem:FireServer() end)
+        return true
+    end
+    -- direct VIM click fallback — Fisch's rod listens to mouse click while equipped
+    vimClick()
     return true
 end
 
 local function shake()
-    if fire("shake") then return true end
-    VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
-    task.wait(0.05)
-    VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
+    local rem = getShakeRemote()
+    if rem then
+        pcall(function() rem:FireServer() end)
+        return true
+    end
+    vimClick()
     return true
 end
 
 local function reel()
-    if fire("reel") then return true end
-    VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
+    local rem = getReelRemote()
+    if rem then
+        pcall(function() rem:FireServer() end)
+        return true
+    end
+    VirtualInputManager:SendMouseButtonEvent(workspace.CurrentCamera.ViewportSize.X/2, workspace.CurrentCamera.ViewportSize.Y/2, 0, true, game, 0)
     task.wait(cfg.reelDelay)
-    VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
+    VirtualInputManager:SendMouseButtonEvent(workspace.CurrentCamera.ViewportSize.X/2, workspace.CurrentCamera.ViewportSize.Y/2, 0, false, game, 0)
     return true
 end
 
 local function sellAll()
-    if fire("sell") then return true end
-    for _, r in ipairs(remotes) do
-        if r.name:find("sell") and r.kind == "func" then
-            pcall(function() r.obj:InvokeServer("All") end)
-            return true
-        end
+    local rem = getSellRemote()
+    if rem then
+        if rem:IsA("RemoteEvent") then pcall(function() rem:FireServer() end)
+        else pcall(function() rem:InvokeServer() end) end
+        return true
     end
     return false
 end
@@ -130,19 +172,16 @@ local function teleportTo(pos)
     if hrp then hrp.CFrame = CFrame.new(pos or cfg.teleportPos) end
 end
 
-local function fireWebhook(text)
-    if not cfg.webhookUrl or cfg.webhookUrl == "" then return end
-    pcall(function()
-        local req = (syn and syn.request) or (http and http.request) or http_request or request
-        if req then
-            req({
-                Url = cfg.webhookUrl,
-                Method = "POST",
-                Headers = { ["Content-Type"] = "application/json" },
-                Body = game:GetService("HttpService"):JSONEncode({ content = text }),
-            })
-        end
-    end)
+-- ===== DIAGNOSTIC =====
+local function diagnose()
+    local castR, reelR, shakeR, sellR = getCastRemote(), getReelRemote(), getShakeRemote(), getSellRemote()
+    print("[SHX] Cast remote:", castR and castR:GetFullName() or "NOT FOUND")
+    print("[SHX] Reel remote:", reelR and reelR:GetFullName() or "NOT FOUND")
+    print("[SHX] Shake remote:", shakeR and shakeR:GetFullName() or "NOT FOUND")
+    print("[SHX] Sell remote:", sellR and sellR:GetFullName() or "NOT FOUND")
+    local rod = findRod()
+    print("[SHX] Rod:", rod and rod.Name or "NOT FOUND")
+    print("[SHX] Executor supports VIM:", VirtualInputManager ~= nil)
 end
 
 -- ===== loops =====
@@ -153,7 +192,7 @@ local function fishTick()
             cast()
             task.wait(cfg.castDelay)
             if cfg.autoShake then
-                for _ = 1, 6 do
+                for _ = 1, 8 do
                     if not cfg.autoFish then break end
                     shake()
                     task.wait(cfg.shakeDelay)
@@ -163,7 +202,7 @@ local function fishTick()
                 task.wait(cfg.reelDelay)
                 reel()
             end
-            task.wait(0.4)
+            task.wait(0.5)
             state.fishing = false
         else
             task.wait(0.1)
@@ -254,7 +293,6 @@ local function buildUI()
     gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     gui.Parent = LP:WaitForChild("PlayerGui")
 
-    -- floating minimize bubble
     local bubble = Instance.new("TextButton")
     bubble.Name = "SHX_Minimized"
     bubble.Size = UDim2.new(0, 42, 0, 42)
@@ -269,7 +307,6 @@ local function buildUI()
     bubble.Parent = gui
     Instance.new("UICorner", bubble).CornerRadius = UDim.new(0, 10)
 
-    -- main window — scaled down for mobile (380x290 instead of 520x360)
     local win = Instance.new("Frame")
     win.Name = "Window"
     win.Size = UDim2.new(0, 380, 0, 290)
@@ -280,7 +317,6 @@ local function buildUI()
     win.Parent = gui
     Instance.new("UICorner", win).CornerRadius = UDim.new(0, 7)
 
-    -- top bar (draggable)
     local top = Instance.new("Frame")
     top.Name = "TopBar"
     top.Size = UDim2.new(1, 0, 0, 26)
@@ -319,7 +355,6 @@ local function buildUI()
     closeBtn.TextSize = 12
     closeBtn.Parent = top
 
-    -- body split
     local sidebar = Instance.new("Frame")
     sidebar.Size = UDim2.new(0, 100, 1, -26)
     sidebar.Position = UDim2.new(0, 0, 0, 26)
@@ -338,7 +373,6 @@ local function buildUI()
     pageTitle.TextXAlignment = Enum.TextXAlignment.Left
     pageTitle.Parent = win
 
-    -- search bar top of sidebar
     local search = Instance.new("TextBox")
     search.Size = UDim2.new(1, -10, 0, 22)
     search.Position = UDim2.new(0, 5, 0, 5)
@@ -369,7 +403,6 @@ local function buildUI()
     sideLayout.SortOrder = Enum.SortOrder.LayoutOrder
     sideLayout.Parent = scroll
 
-    -- right content scrolling pane
     local contentPane = Instance.new("ScrollingFrame")
     contentPane.Name = "ContentPane"
     contentPane.Size = UDim2.new(1, -108, 1, -60)
@@ -382,8 +415,6 @@ local function buildUI()
     contentPane.AutomaticCanvasSize = Enum.AutomaticSize.Y
     contentPane.Parent = win
 
-    -- THE FIX: UIListLayout stacks accordion frames automatically.
-    -- Opening a body grows its frame; UIListLayout pushes every sibling below it down.
     local contentLayout = Instance.new("UIListLayout")
     contentLayout.Padding = UDim.new(0, 4)
     contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -397,6 +428,7 @@ local function buildUI()
             if cfg.autoFish then task.spawn(fishTick) end
         elseif sub == "Auto Cast" then
             cfg.autoCast = not cfg.autoCast
+            if cfg.autoCast then cast() end
         elseif sub == "Auto Shake" then
             cfg.autoShake = not cfg.autoShake
         elseif sub == "Auto Reel" then
@@ -406,9 +438,6 @@ local function buildUI()
             if cfg.autoSell then task.spawn(sellTick) end
         elseif sub == "Teleport to Water" then
             teleportTo(cfg.teleportPos)
-        elseif sub == "Toggle Webhook" then
-            cfg.autoWebhook = not cfg.autoWebhook
-            fireWebhook(cfg.autoWebhook and "Webhook enabled" or "Webhook disabled")
         elseif sub == "Speed Hack" then
             cfg.speedOn = not cfg.speedOn
             if cfg.speedOn then task.spawn(speedTick) end
@@ -423,12 +452,10 @@ local function buildUI()
         end
 
         local entries = MENU[tabId] or {}
-
         for i, entry in ipairs(entries) do
-            -- wrapper frame holds header + collapsible body, sized automatically by layout
             local wrapper = Instance.new("Frame")
             wrapper.Name = "Acc_" .. i
-            wrapper.Size = UDim2.new(1, -8, 0, 30) -- grows when body opens (AutomaticSize Y)
+            wrapper.Size = UDim2.new(1, -8, 0, 30)
             wrapper.AutomaticSize = Enum.AutomaticSize.Y
             wrapper.BackgroundTransparency = 1
             wrapper.LayoutOrder = i
@@ -504,8 +531,6 @@ local function buildUI()
                 end)
             end
 
-            -- THE FIX: toggling only sets Visible. AutomaticSize + UIListLayout handle
-            -- all y-positioning — no manual offset math, siblings push down automatically.
             headerBtn.MouseButton1Click:Connect(function()
                 body.Visible = not body.Visible
                 arrow.Text = body.Visible and "v" or ">"
@@ -513,7 +538,6 @@ local function buildUI()
         end
     end
 
-    -- build sidebar tabs
     for i, tab in ipairs(TABS) do
         local b = Instance.new("TextButton")
         b.Size = UDim2.new(1, -10, 0, 28)
@@ -541,7 +565,6 @@ local function buildUI()
     tabButtons["Main"].BackgroundColor3 = C.accent
     renderContent("Main")
 
-    -- drag window via top bar
     local dragging, dragStart, startPos = false, nil, nil
     top.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -560,7 +583,6 @@ local function buildUI()
         end
     end)
 
-    -- drag bubble
     local bDrag, bStart, bPos = false, nil, nil
     bubble.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -579,7 +601,6 @@ local function buildUI()
         end
     end)
 
-    -- minimize / restore
     minBtn.MouseButton1Click:Connect(function()
         win.Visible = false
         bubble.Visible = true
@@ -596,10 +617,10 @@ local function buildUI()
 end
 
 buildUI()
+diagnose()
 
 task.spawn(function()
     while true do
         task.wait(5)
-        remotes = findRemotes()
     end
 end)
