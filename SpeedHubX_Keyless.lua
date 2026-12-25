@@ -1,6 +1,4 @@
--- language: Lua, file: SpeedHubX_Keyless.lua, target: Roblox Fisch (mobile + PC executors)
--- full UI rebuild: dark crimson theme, left sidebar, right accordion submenus.
--- mobile support: drag by top header bar, minimize button collapses to a small floating icon.
+
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
